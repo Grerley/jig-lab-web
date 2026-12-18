@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jig Simulation Lab</title>
+<meta name="claude:search" content="Interactive simulation lab for a batch jig that separates coal by density, with an intermediate foreign component. Explore an equilibrium model with sliders, watch a particle model of the jig run stroke by stroke, build and run scenarios, and check the lab against reference values. A scientific modelling workbench with charts and a particle viewer.">
+<meta name="description" content="Jig Simulation Lab: batch jig stratification and the intermediate foreign component (IFC), from King's equilibrium to a stroke-by-stroke particle model, running in your browser.">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='5' fill='%23f4a261'/%3E%3Crect y='5' width='16' height='4' fill='%237b3fa0'/%3E%3Crect y='9' width='16' height='7' fill='%23264653'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo"></span><div><b>Jig Lab Studio</b><small id="ver"></small></div></div>
+  <nav id="nav">
+    <a data-page="explore" class="on">Explore</a>
+    <a data-page="live">Live jig</a>
+    <a data-page="build">Build</a>
+    <a data-page="runs">Runs <span class="badge" id="jobBadge" hidden></span></a>
+    <a data-page="data">Data</a>
+    <a data-page="magnets">Magnets</a>
+    <a data-page="validate">Validate</a>
+  </nav>
+  <div class="jobs-mini" id="jobsMini"></div>
+</header>
+
+<!-- ===================================================== EXPLORE -->
+<section class="page on" id="page-explore">
+  <aside class="panel controls" id="exControls"></aside>
+  <div class="work">
+    <div class="metrics" id="exMetrics"></div>
+    <div class="grid2">
+      <div class="card chart-card"><h3>Equilibrium bed: volume concentration by height</h3><div class="chart-wrap"><canvas id="cProfile"></canvas></div></div>
+      <div class="card chart-card"><h3>Mean density of the bed (band: ± one standard deviation)</h3><div class="chart-wrap"><canvas id="cDensity"></canvas></div></div>
+      <div class="card chart-card"><h3>Partition curve at the gate</h3><div class="chart-wrap"><canvas id="cPartition"></canvas></div></div>
+      <div class="card chart-card"><h3>Misplaced feed against gate height</h3><div class="chart-wrap"><canvas id="cMisplaced"></canvas></div></div>
+    </div>
+    <div class="card chart-card" id="exKinCard" hidden>
+      <h3>Approach to equilibrium (Level 1 kinetics, time τ = Dt/H²) <span class="muted" id="exKinNote"></span></h3>
+      <div class="grid2 tight"><div class="chart-wrap"><canvas id="cKinM"></canvas></div><div class="chart-wrap"><canvas id="cKinH"></canvas></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== LIVE -->
+<section class="page" id="page-live">
+  <aside class="panel controls" id="lvControls"></aside>
+  <div class="work">
+    <div class="card">
+      <div class="row wrap gap" style="margin-top:0">
+        <button class="primary" id="lvStart">Start jigging</button><button id="lvPause" disabled>Pause</button>
+        <span class="muted">Speed</span><input type="range" id="lvSpeed" min="1" max="12" step="1" value="3" style="width:140px"><span class="muted" id="lvSpeedV">3 frames per step</span>
+        <button id="lvRec" disabled>Record video</button><button id="lvSave" disabled>Save as run</button><button id="lvBuild">Open in Build</button>
+      </div>
+      <div class="muted" id="lvStatus" style="margin-top:8px">The stroke-by-stroke particle model runs here in your browser, using the lab's own C code compiled to WebAssembly. Set the bed under Settings and press Start.</div>
+    </div>
+    <div class="live-grid">
+      <div class="card"><canvas id="lvCanvas"></canvas><div class="legend-row muted" id="lvLegend"></div></div>
+      <div>
+        <div class="metrics two" id="lvMetrics"></div>
+        <div class="card chart-card"><h3>Misplaced feed at the best gate, cycle by cycle</h3><div class="chart-wrap" style="height:190px"><canvas id="lvM"></canvas></div></div>
+        <div class="card chart-card"><h3>Mean height of each component (0 = screen, 1 = bed surface)</h3><div class="chart-wrap" style="height:190px"><canvas id="lvH"></canvas></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== BUILD -->
+<section class="page" id="page-build">
+  <div class="build-main">
+    <div class="card build-head">
+      <div class="row wrap">
+        <label class="grow">Start from <select id="bLibrary"><option value="">a blank scenario</option></select></label>
+        <label class="grow">Name <input id="bName" value="my_scenario"></label>
+        <div class="seg" id="bLevel"></div>
+      </div>
+      <label>Description <input id="bDesc" placeholder="What question does this run answer?"></label>
+      <div class="level-help muted" id="bLevelHelp"></div>
+    </div>
+    <div id="bSections"></div>
+  </div>
+  <aside class="build-side">
+    <div class="card sticky">
+      <h3>Run</h3>
+      <div id="bCheck" class="muted">Checking...</div>
+      <div class="row wrap gap">
+        <button class="primary" id="bRun">Run scenario</button>
+        <button id="bSave">Save to library</button>
+        <button id="bDownload">Download YAML</button>
+        <button id="bToExplore">Open in Explore</button>
+        <button id="bToLive">Watch live (stroke model)</button>
+      </div>
+      <h3 class="mt">Scenario file</h3>
+      <textarea id="bYaml" spellcheck="false"></textarea>
+      <div class="row gap"><button id="bApplyYaml">Apply edited YAML</button><span class="muted" id="bYamlMsg"></span></div>
+    </div>
+  </aside>
+</section>
+
+<!-- ===================================================== RUNS -->
+<section class="page" id="page-runs">
+  <aside class="panel runs-list">
+    <h3>Running and queued</h3>
+    <div id="jobsList" class="list"></div>
+    <h3 class="mt">Results <button class="small" id="rRefresh">Refresh</button></h3>
+    <input id="rFilter" placeholder="Filter by name or level">
+    <div id="runsList" class="list"></div>
+  </aside>
+  <div class="work" id="runDetail"><div class="empty">Select a run, or build a scenario and press Run.</div></div>
+</section>
+
+<!-- ===================================================== DATA -->
+<section class="page" id="page-data">
+  <aside class="panel runs-list">
+    <div class="seg" id="dKind"><button data-k="coal" class="on">Coal tests</button><button data-k="tracer">Tracer tests</button></div>
+    <label class="check"><input type="checkbox" id="dMain" checked> main tracer tests only</label>
+    <div id="testsList" class="list"></div>
+  </aside>
+  <div class="work" id="testDetail"><div class="empty">Select a test to see its layers and fit King's model.</div></div>
+</section>
+
+<!-- ===================================================== MAGNETS -->
+<section class="page" id="page-magnets">
+  <aside class="panel controls" id="mControls"></aside>
+  <div class="work">
+    <div class="metrics" id="mMetrics"></div>
+    <div class="grid2">
+      <div class="card chart-card"><h3>Field at the bed top needed for a given shift</h3><div class="chart-wrap"><canvas id="cMagB"></canvas></div></div>
+      <div class="card chart-card"><h3>Dipolar chaining parameter λ (chaining matters as λ approaches 1)</h3><div class="chart-wrap"><canvas id="cMagL"></canvas></div></div>
+    </div>
+    <div class="card"><h3>How to read this</h3><p class="muted">An isodynamic field (B² rising linearly with height) moves the magnetic IFC's effective density by the same amount at every height, which moves the cut by about the same amount (Paper 5). The bead is polymer with magnetite and, if needed, barite to make up its density. More magnetite raises the susceptibility, so a weaker field gives the same shift, but chaining between beads grows with the shift and the stratification index.</p></div>
+  </div>
+</section>
+
+<!-- ===================================================== VALIDATE -->
+<section class="page" id="page-validate">
+  <div class="work narrow">
+    <div class="card">
+      <h3>Self-test against the Python lab</h3>
+      <p class="muted">The web lab is a JavaScript port of the Python lab, and its particle models run the lab's own C code compiled to WebAssembly. This test recomputes values that the Python lab computed for this version: equilibrium beds with and without IFC, fields and height laws, kinetics, the King fits of all 16 coal tests and of tracer tests, height-law fits, the Bayesian rule, magnet design, water pulsation, and the C kernels against the native build. It takes a few seconds.</p>
+      <div class="row gap"><button class="primary" id="vQuick">Run the self-test</button></div>
+    </div>
+    <div class="card"><h3>Result</h3><div id="vSummary"></div><div id="vOut"></div></div>
+  </div>
+</section>
+
+<div id="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js" onerror="var s=document.createElement('script');s.src='js/vendor/js-yaml.min.js';document.head.appendChild(s)"></script>
+<script src="js/charts.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
